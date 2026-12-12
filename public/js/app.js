@@ -7,6 +7,8 @@
     tasks: Storage.loadTasks().map((t) => ({ ...t, updatedAt: t.updatedAt || t.createdAt || Date.now() })),
     filter: "all",
     query: "",
+    layout: Storage.loadValue("todo.layout") === "week" ? "week" : "list", // kiểu xem nhớ theo máy
+    weekStart: WeekView.weekStart(Date.now()),
   };
 
   const FILTER_TITLES = { all: "Tất cả", today: "Hôm nay", upcoming: "Sắp tới", overdue: "Quá hạn", done: "Đã xong" };
@@ -232,11 +234,47 @@
     list.replaceChildren(tpl.content);
   }
 
+  const matchesQuery = (t, q) => !q || [t.title, t.note].some((x) => (x || "").toLowerCase().includes(q));
+
+  // Lịch tuần: bỏ qua bộ lọc trạng thái (lịch đã hiện đủ), vẫn áp dụng tìm kiếm
+  let lastWeekHtml = null;
+  function renderWeek(q) {
+    const now = Date.now();
+    const tasks = live().filter((t) => matchesQuery(t, q));
+    const model = WeekView.build(tasks, state.weekStart, { startOf: Reminder.startOf, now });
+    const html = WeekView.render(model, { category, escapeHtml, startOf: Reminder.startOf, now });
+    if (html !== lastWeekHtml) { $("#week").innerHTML = html; lastWeekHtml = html; }
+  }
+
+  function renderLayout() {
+    const week = state.layout === "week";
+    $("#tasks-view").classList.toggle("is-week", week);
+    $("#filters").hidden = week;
+    $("#list").hidden = week;
+    $("#week").hidden = !week;
+    document.querySelectorAll("[data-layout]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.layout === state.layout)));
+  }
+
   function render() {
     const q = state.query.trim().toLowerCase();
+    renderLayout();
+    if (state.layout === "week") {
+      renderWeek(q);
+      $("#empty").hidden = true;
+      $("#view-title").textContent = "Lịch tuần";
+    } else {
+      renderList(q);
+    }
+    renderCounts();
+    Notes.renderHead(); // trang ghi chú đang mở: cập nhật trạng thái việc
+    if (currentView() === "notes") Notes.renderPage();
+    if (currentView() === "profile") Profile.refreshView(); // thống kê trên trang cá nhân
+  }
+
+  function renderList(q) {
     const visible = live()
       .filter((t) => matchesFilter(t, state.filter))
-      .filter((t) => !q || [t.title, t.note].some((x) => (x || "").toLowerCase().includes(q)))
+      .filter((t) => matchesQuery(t, q))
       .sort(compare);
 
     let html = "";
@@ -261,10 +299,6 @@
         : state.filter === "overdue" ? "Tuyệt vời, không có việc quá hạn 🎉" : "Thêm việc mới ở ô phía trên nhé.";
     }
     $("#view-title").textContent = FILTER_TITLES[state.filter];
-    renderCounts();
-    Notes.renderHead(); // trang ghi chú đang mở: cập nhật trạng thái việc
-    if (currentView() === "notes") Notes.renderPage();
-    if (currentView() === "profile") Profile.refreshView(); // thống kê trên trang cá nhân
   }
 
   // ---------- Toast ----------
@@ -887,6 +921,28 @@
     };
 
     $("#search").oninput = (e) => { state.query = e.target.value; render(); };
+
+    $("#layout-switch").onclick = (e) => {
+      const btn = e.target.closest("[data-layout]");
+      if (!btn || btn.dataset.layout === state.layout) return;
+      state.layout = btn.dataset.layout;
+      Storage.saveValue("todo.layout", state.layout);
+      render();
+    };
+
+    $("#week").onclick = (e) => {
+      const nav = e.target.closest("[data-week]");
+      if (nav) {
+        const step = Number(nav.dataset.week);
+        state.weekStart = step ? WeekView.shiftWeek(state.weekStart, step) : WeekView.weekStart(Date.now());
+        return render();
+      }
+      const actionEl = e.target.closest("[data-action]");
+      const item = e.target.closest("[data-id]");
+      if (!actionEl || !item) return;
+      if (actionEl.dataset.action === "toggle") toggleTask(item.dataset.id);
+      if (actionEl.dataset.action === "edit") openEdit(item.dataset.id);
+    };
 
     $("#list").onclick = (e) => {
       const actionEl = e.target.closest("[data-action]");

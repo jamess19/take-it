@@ -115,6 +115,11 @@
           <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
           <input id="search" type="search" placeholder="Tìm trong danh sách việc…" autocomplete="off" />
         </label>
+        <!-- Kiểu xem: danh sách theo trạng thái hoặc lịch tuần -->
+        <div class="view-switch" id="layout-switch" role="radiogroup" aria-label="Kiểu xem">
+          <button type="button" role="radio" data-layout="list" aria-checked="true">Danh sách</button>
+          <button type="button" role="radio" data-layout="week" aria-checked="false">Tuần</button>
+        </div>
       <nav class="filter-bar" id="filters" aria-label="Lọc theo trạng thái">
         <button class="filter active" data-filter="all">Tất cả <b data-count="all"></b></button>
         <button class="filter" data-filter="today">Hôm nay <b data-count="today"></b></button>
@@ -130,6 +135,9 @@
       </div>
 
       <section id="list" class="list" aria-live="polite"></section>
+
+      <!-- Lịch tuần: 7 cột T2 → CN (điện thoại: danh sách theo ngày) -->
+      <section id="week" class="week" hidden></section>
 
       <div class="empty" id="empty" hidden>
         <div class="empty-icon">🌤️</div>
@@ -367,6 +375,7 @@
   <script src="js/custom-select.js"></script>
   <script src="js/page-dialog.js"></script>
   <script src="js/notes.js"></script>
+  <script src="js/week-view.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

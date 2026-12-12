@@ -72,5 +72,5 @@ const TimeUtils = (() => {
     return isSameDay(start, end) ? `${formatDue(start)}–${hhmm(end)}` : `${formatDue(start)} → ${formatDue(end)}`;
   }
 
-  return { MIN, HOUR, DAY, toLocalInput, parse, startOfDay, isSameDay, formatDue, formatRange, duration, relative, addMinutes };
+  return { MIN, HOUR, DAY, toLocalInput, parse, startOfDay, isSameDay, hhmm, formatDue, formatRange, duration, relative, addMinutes };
 })();
