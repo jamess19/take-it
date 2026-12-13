@@ -20,7 +20,7 @@ after(async () => {
   const exited = new Promise((r) => chrome.once("exit", r));
   chrome.kill();
   await exited; // Chrome còn ghi hồ sơ cho đến khi thoát hẳn
-  fs.rmSync(profile, { recursive: true, force: true });
+  fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); // Chrome có thể còn ghi vài file sau khi thoát
 });
 
 let ws;

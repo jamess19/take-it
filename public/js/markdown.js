@@ -45,6 +45,48 @@ const Markdown = (() => {
     },
   });
 
+  const LIST_START = /^[ \t]*([-*+]|\d{1,9}[.)])([ \t]|$)/;
+  const QUOTE_PREFIX = /^(?:[ \t]*>[ \t]?)*/;
+  const indentOf = (s) => (s.match(/^[ \t]*/)[0]).replace(/\t/g, "    ").length;
+
+  /**
+   * Ghi chú hay dùng Tab để thụt phân cấp → đoạn thụt ≥ 4 dấu cách mà không thuộc danh sách nào
+   * (theo chuẩn sẽ thành khối code) được lùi về như chữ thường, giữ thụt tương đối giữa các dòng.
+   * Khối code chỉ tạo bằng ``` hoặc ~~~. Không đổi số dòng (data-line, vị trí ô việc vẫn khớp).
+   */
+  function relaxIndent(src) {
+    const lines = src.split("\n");
+    let fence = null;
+    let prev = null;      // dòng trước: { depth, blank }
+    let inList = false;   // đang trong danh sách (cùng mức trích dẫn) → thụt sâu là mục con / nội dung mục
+    let shift = 0;        // đang lùi khối: số cột cần lùi (0 = không)
+    let shiftDepth = -1;
+    return lines.map((line) => {
+      const q = line.match(QUOTE_PREFIX)[0];
+      const inner = line.slice(q.length);
+      const depth = (q.match(/>/g) || []).length;
+      const f = inner.match(/^[ \t]*(`{3,}|~{3,})/);
+      if (fence || f) {
+        if (f && (!fence || (f[1][0] === fence[0] && f[1].length >= fence.length))) fence = fence ? null : f[1];
+        prev = { depth, blank: false };
+        return line;
+      }
+      const blank = !inner.trim();
+      if (blank) { shift = 0; prev = { depth, blank: true }; return line; }
+      if (!prev || prev.depth !== depth) { inList = false; shift = 0; }
+      const startsBlock = !prev || prev.blank || prev.depth !== depth;
+      const ind = indentOf(inner);
+      if (shift && shiftDepth !== depth) shift = 0;
+      if (!shift && startsBlock && ind >= 4 && !inList) { shift = ind; shiftDepth = depth; }
+      let out = inner;
+      if (shift) out = " ".repeat(Math.max(0, ind - shift)) + inner.replace(/^[ \t]*/, "");
+      if (LIST_START.test(out)) inList = true;
+      else if (!indentOf(out)) inList = false;
+      prev = { depth, blank: false };
+      return q + out;
+    }).join("\n");
+  }
+
   const lineCount = (s) => (s.match(/\n/g) || []).length;
   const isEmptyList = (t) => t.type === "list" && t.items.every((it) => !it.task && !it.text.trim());
 
@@ -81,7 +123,7 @@ const Markdown = (() => {
    */
   function render(src) {
     src = String(src || "").replace(/\r\n?/g, "\n");
-    const tokens = md.lexer(src);
+    const tokens = md.lexer(relaxIndent(src));
     taskNo = 0;
     let line = 0;
     let html = "";
@@ -122,5 +164,5 @@ const Markdown = (() => {
       .trim();
   }
 
-  return { render, toggleTask, plain, ALERTS };
+  return { render, toggleTask, plain, relaxIndent, ALERTS };
 })();

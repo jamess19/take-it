@@ -883,7 +883,8 @@ dialog.as-page[open] {
 .md blockquote { margin: 0 0 .8em; padding: .1em 0 .1em 1em; border-left: 3px solid var(--accent); color: var(--text-2); }
 .md blockquote > :last-child { margin-bottom: 0; }
 .md code { font: .88em ui-monospace, SFMono-Regular, Menlo, monospace; padding: .1em .35em; border-radius: 5px; background: var(--surface-2); }
-.md pre { margin: 0 0 .8em; padding: .8em 1em; border-radius: 10px; background: var(--surface-2); overflow-x: auto; }
+/* Khối code tự xuống dòng (ghi chú hay đọc trên điện thoại), vẫn giữ thụt lề đầu dòng */
+.md pre { margin: 0 0 .8em; padding: .8em 1em; border-radius: 10px; background: var(--surface-2); white-space: pre-wrap; overflow-wrap: anywhere; }
 .md pre code { padding: 0; background: none; }
 .md hr { border: 0; border-top: 1px solid var(--border); margin: 1.4em 0; }
 .md a { color: var(--accent); }

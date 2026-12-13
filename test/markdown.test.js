@@ -102,3 +102,31 @@ test("plain bỏ ký hiệu Markdown", () => {
   );
   assert.equal(Markdown.plain(""), "");
 });
+
+test("relaxIndent: đoạn thụt sâu không thuộc danh sách → chữ thường / danh sách, không thành khối code", () => {
+  const cases = [
+    { name: "danh sách thụt sau dòng trống (không có danh sách trước)", src: "Ý chính\n\n    - a\n      - b",
+      want: "Ý chính\n\n- a\n  - b" },
+    { name: "trích dẫn thụt sâu bên trong", src: ">     \"Xin chào\" → model", want: "> \"Xin chào\" → model" },
+    { name: "đoạn văn thụt sâu", src: "\n    chữ dài\n    dòng 2", want: "\nchữ dài\ndòng 2" },
+    { name: "mục con sau dòng trống trong danh sách → giữ (vẫn là mục con)", src: "- a\n\n    - b", want: "- a\n\n    - b" },
+    { name: "mục con liền dưới → giữ", src: "- a\n    - b", want: "- a\n    - b" },
+    { name: "dòng nối tiếp đoạn văn → giữ", src: "chữ\n    tiếp", want: "chữ\n    tiếp" },
+    { name: "khối ``` giữ nguyên thụt lề", src: "```\n    code\n```", want: "```\n    code\n```" },
+    { name: "Tab tính là 4 cột", src: "\t- a\n\t\t- b", want: "- a\n    - b" },
+  ];
+  for (const c of cases) assert.equal(Markdown.relaxIndent(c.src), c.want, c.name);
+});
+
+test("render: ví dụ thật — trích dẫn cắt ngang danh sách rồi thụt tiếp → không còn khối code", () => {
+  const src = "- LLM\n    - Quy trình:\n>     \"Xin chào\" → tokenizer.encode → model\n\n    - Sampling\n      - Temperature\n        - [ ] T thấp";
+  const html = Markdown.render(src);
+  assert.doesNotMatch(html, /<pre|<code/);
+  assert.match(html, /<blockquote data-line="2">\s*<p>&quot;Xin chào&quot;/);
+  assert.match(html, /<li>Sampling<ul>\s*<li>Temperature<ul>\s*<li class="md-task"><label><input type="checkbox" data-task="0">/);
+  assert.equal(Markdown.toggleTask(src, 0), src.replace("- [ ] T thấp", "- [x] T thấp"));
+});
+
+test("render: khối code bằng ``` vẫn là khối code", () => {
+  assert.match(Markdown.render("```\n    if (a) {}\n```"), /<pre data-line="0"><code>    if \(a\) \{\}/);
+});
