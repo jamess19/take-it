@@ -1,149 +1,126 @@
-// Markdown rút gọn cho ghi chú báo cáo: hiển thị (thoát HTML trước rồi mới định dạng) và các thao tác soạn
-// (tick ô việc, nối tiếp danh sách khi Enter, đổi ký hiệu đầu dòng, thụt lề).
+// Hiển thị ghi chú theo GitHub Flavored Markdown (GFM) bằng thư viện marked (public/js/vendor/marked.umd.js).
+// An toàn: HTML gõ trong ghi chú hiện thành chữ; link/ảnh chỉ nhận http(s) (link thêm mailto).
+// Thêm: khối ghi chú kiểu GitHub (> [!NOTE] …), ô việc bấm được, mỗi khối có data-line = dòng bắt đầu (để giữ chỗ khi Xem ⇄ Sửa).
 const Markdown = (() => {
-  const LIST = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
-  const TASK = /^\[( |x|X)\]\s+(.*)$/;
-  const FENCE = /^\s*```/;
+  const ALERTS = { note: "Ghi chú", tip: "Mẹo", important: "Quan trọng", warning: "Cảnh báo", caution: "Thận trọng" };
+  const ALERT = /^\[!(note|tip|important|warning|caution)\][ \t]*(?:\n|$)/i;
+  const SAFE_LINK = /^(https?:|mailto:)/i;
+  const SAFE_IMAGE = /^https?:/i;
+  // Ô việc như marked hiểu: ký hiệu danh sách (có thể nằm trong trích dẫn) + [ ]/[x] + có chữ phía sau
+  const TASK_LINE = /^((?:[ \t]*>[ \t]?)*[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+)\[( |x|X)\]([ \t]+\S)/;
+  const FENCE = /^(?:[ \t]*>[ \t]?)*[ \t]*(`{3,}|~{3,})/;
 
-  const escape = (s) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const escape = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-  // Định dạng trong dòng; `code` được giữ nguyên, không áp dụng đậm/nghiêng bên trong
-  function inline(text) {
-    return text.split(/(`[^`]+`)/).map((part, i) => {
-      if (i % 2) return `<code>${escape(part.slice(1, -1))}</code>`;
-      return escape(part)
-        .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|mailto:[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
-        .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
-        .replace(/(^|[^*])\*(?!\s)(.+?)\*(?!\*)/g, "$1<em>$2</em>")
-        .replace(/~~(.+?)~~/g, "<del>$1</del>");
-    }).join("");
+  let taskNo = 0; // đếm ô việc theo thứ tự hiển thị trong 1 lần render
+
+  const md = new marked.Marked({ gfm: true, breaks: true }); // breaks: Enter 1 lần là xuống dòng (như ô bình luận GitHub)
+  md.use({
+    renderer: {
+      html: ({ text }) => escape(text),
+      link({ href, title, tokens }) {
+        const text = this.parser.parseInline(tokens);
+        if (!SAFE_LINK.test(href)) return text;
+        return `<a href="${escape(href)}"${title ? ` title="${escape(title)}"` : ""} target="_blank" rel="noopener noreferrer">${text}</a>`;
+      },
+      image({ href, title, text }) {
+        if (!SAFE_IMAGE.test(href)) return escape(text);
+        return `<img src="${escape(href)}" alt="${escape(text)}"${title ? ` title="${escape(title)}"` : ""} loading="lazy">`;
+      },
+      checkbox: ({ checked }) => `<input type="checkbox" data-task="${taskNo++}"${checked ? " checked" : ""}>`,
+      // Ô việc: bọc chữ trong label để bấm chữ cũng tick, gạch ngang chỉ phần chữ (không lan sang danh sách con)
+      listitem(item) {
+        if (!item.task || item.tokens[0]?.type !== "checkbox") return false;
+        const [box, first, ...rest] = item.tokens;
+        const label = `${this.checkbox(box)}<span>${first ? this.parser.parse([first]) : ""}</span>`;
+        return `<li class="md-task${item.checked ? " is-checked" : ""}"><label>${label}</label>${this.parser.parse(rest)}</li>\n`;
+      },
+      blockquote({ text }) {
+        const m = text.match(ALERT);
+        if (!m) return false;
+        const kind = m[1].toLowerCase();
+        const body = this.parser.parse(md.lexer(text.slice(m[0].length)));
+        return `<div class="md-alert md-alert-${kind}"><p class="md-alert-title">${ALERTS[kind]}</p>${body}</div>\n`;
+      },
+    },
+  });
+
+  const lineCount = (s) => (s.match(/\n/g) || []).length;
+  const isEmptyList = (t) => t.type === "list" && t.items.every((it) => !it.task && !it.text.trim());
+
+  // Mục (tiêu đề) không có nội dung tới tiêu đề cùng cấp/cao hơn tiếp theo → ẩn khi xem (vd khung báo cáo chưa điền)
+  function isEmptySection(tokens, i) {
+    for (let j = i + 1; j < tokens.length; j++) {
+      const t = tokens[j];
+      if (t.type === "space" || isEmptyList(t)) continue;
+      return t.type === "heading" && t.depth <= tokens[i].depth;
+    }
+    return true;
   }
 
-  /**
-   * Markdown → HTML. Ô việc `- [ ]` thành checkbox có data-task = thứ tự trong ghi chú (khớp toggleTask).
-   * inert: ô việc chỉ để xem (dùng cho trích dẫn, vì toggleTask không đếm ô việc trong trích dẫn).
-   */
-  function render(src, { inert = false } = {}) {
-    const lines = String(src || "").replace(/\r\n?/g, "\n").split("\n");
-    let out = "";
-    let para = [];
-    let quote = [];
-    const lists = []; // ngăn xếp danh sách lồng nhau: { indent, tag }
-    let taskNo = 0;
-
-    const flushPara = () => { if (para.length) out += `<p>${para.map(inline).join("<br>")}</p>`; para = []; };
-    const flushQuote = () => { if (quote.length) out += `<blockquote>${render(quote.join("\n"), { inert: true })}</blockquote>`; quote = []; };
-    const closeLists = (toIndent = -1) => {
-      while (lists.length && lists[lists.length - 1].indent > toIndent) out += `</li></${lists.pop().tag}>`;
-    };
-    const flushAll = () => { flushPara(); flushQuote(); closeLists(); };
-
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
-      if (FENCE.test(line)) {
-        flushAll();
-        const code = [];
-        while (++i < lines.length && !FENCE.test(lines[i])) code.push(lines[i]);
-        out += `<pre><code>${escape(code.join("\n"))}</code></pre>`;
-        continue;
+  /** Vị trí (chỉ số ký tự của "[") các ô việc theo thứ tự, bỏ qua khối code. */
+  function taskPositions(src) {
+    const out = [];
+    let fence = null;
+    let pos = 0;
+    for (const line of src.split("\n")) {
+      const f = line.match(FENCE);
+      if (f && (!fence || (f[1][0] === fence[0] && f[1].length >= fence.length))) fence = fence ? null : f[1];
+      else if (!fence) {
+        const m = line.match(TASK_LINE);
+        if (m) out.push(pos + m[1].length);
       }
-      if (!line.trim()) { flushAll(); continue; }
-
-      const q = line.match(/^\s*>\s?(.*)$/);
-      if (q) { flushPara(); closeLists(); quote.push(q[1]); continue; }
-      flushQuote();
-
-      const h = line.match(/^(#{1,3})\s+(.*)$/);
-      if (h) { flushAll(); out += `<h${h[1].length + 1}>${inline(h[2])}</h${h[1].length + 1}>`; continue; }
-      if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) { flushAll(); out += "<hr>"; continue; }
-
-      const li = line.match(LIST);
-      if (li) {
-        flushPara();
-        const indent = li[1].replace(/\t/g, "  ").length;
-        const tag = /\d/.test(li[2]) ? "ol" : "ul";
-        closeLists(indent);
-        const top = lists[lists.length - 1];
-        if (!top || indent > top.indent) { lists.push({ indent, tag }); out += `<${tag}>`; }
-        else if (top.tag !== tag) { out += `</li></${lists.pop().tag}><${tag}>`; lists.push({ indent, tag }); }
-        else out += "</li>";
-        const task = li[3].match(TASK);
-        if (task) {
-          const checked = task[1] !== " ";
-          out += `<li class="md-task${checked ? " is-checked" : ""}"><label><input type="checkbox"${inert ? " disabled" : ` data-task="${taskNo++}"`}${checked ? " checked" : ""}><span>${inline(task[2])}</span></label>`;
-        } else {
-          out += `<li>${inline(li[3])}`;
-        }
-        continue;
-      }
-      closeLists();
-      para.push(line.trim());
+      pos += line.length + 1;
     }
-    flushAll();
     return out;
   }
 
-  /** Đảo trạng thái ô việc thứ `index` (đếm giống render, bỏ qua khối code). */
+  /**
+   * Markdown → HTML. Khối cấp ngoài cùng có data-line (dòng bắt đầu, đếm từ 0).
+   * Ô việc có data-task = thứ tự; nếu cách đếm của toggleTask lệch với marked (trường hợp hiếm) thì ô việc chỉ để xem.
+   */
+  function render(src) {
+    src = String(src || "").replace(/\r\n?/g, "\n");
+    const tokens = md.lexer(src);
+    taskNo = 0;
+    let line = 0;
+    let html = "";
+    tokens.forEach((t, i) => {
+      const start = line;
+      line += lineCount(t.raw);
+      if (t.type === "space" || isEmptyList(t) || (t.type === "heading" && isEmptySection(tokens, i))) return;
+      const one = [t];
+      one.links = tokens.links; // link dạng [chữ][mã] cần bảng tham chiếu của cả ghi chú
+      html += md.parser(one).replace(/^<([a-z][a-z0-9]*)/i, `<$1 data-line="${start}"`);
+    });
+    if (taskNo !== taskPositions(src).length) html = html.replace(/ data-task="\d+"/g, " disabled");
+    return html;
+  }
+
+  /** Đảo [ ] ⇄ [x] của ô việc thứ `index` (đếm giống render). */
   function toggleTask(src, index) {
-    let n = 0;
-    let inCode = false;
-    return src.split("\n").map((line) => {
-      if (FENCE.test(line)) { inCode = !inCode; return line; }
-      if (inCode) return line;
-      const m = line.match(/^(\s*(?:[-*+]|\d+[.)])\s+)\[( |x|X)\](\s)/);
-      if (!m || n++ !== index) return line;
-      return `${m[1]}[${m[2] === " " ? "x" : " "}]${line.slice(m[0].length - 1)}`;
-    }).join("\n");
+    const at = taskPositions(src)[index];
+    if (at === undefined) return src;
+    return `${src.slice(0, at)}[${src[at + 1] === " " ? "x" : " "}]${src.slice(at + 3)}`;
   }
 
   /** Chữ trơn cho đoạn trích: bỏ ký hiệu Markdown. */
   function plain(src) {
     return String(src || "")
-      .replace(/^\s*```.*$/gm, "")
+      .replace(/^\s*(```|~~~).*$/gm, "")
+      .replace(/^\s*>?\s*\[!(note|tip|important|warning|caution)\]\s*$/gim, "")
+      .replace(/^\s*\|?(\s*:?-{3,}:?\s*\|)+\s*:?-*:?\s*$/gm, "") // dòng kẻ của bảng
       .replace(/^\s*#{1,6}\s+/gm, "")
-      .replace(/^\s*>\s?/gm, "")
+      .replace(/^\s*(>\s?)+/gm, "")
       .replace(/^\s*([-*+]|\d+[.)])\s+(\[( |x|X)\]\s+)?/gm, "")
       .replace(/^\s*([-*_])(\s*\1){2,}\s*$/gm, "")
-      .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-      .replace(/(\*\*|~~|`)/g, "")
-      .replace(/(^|\s)\*(\S[^*]*)\*/g, "$1$2")
+      .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+      .replace(/\|/g, " ")
+      .replace(/(\*\*|__|~~|`)/g, "")
+      .replace(/(^|\s)[*_](\S[^*_]*)[*_]/g, "$1$2")
       .replace(/\s+/g, " ")
       .trim();
   }
 
-  /**
-   * Enter ở cuối một mục danh sách. `before` = phần dòng trước con trỏ.
-   * Trả về { prefix } để chèn dòng mới, { exit: true } khi mục đang trống (thoát danh sách), null nếu không phải danh sách.
-   */
-  function continueList(before) {
-    const m = before.match(/^(\s*)([-*+]|\d+)([.)])?\s+(\[( |x|X)\]\s+)?(.*)$/);
-    if (!m || (/\d/.test(m[2]) && !m[3])) return null;
-    if (!m[6].trim()) return { exit: true };
-    const marker = /\d/.test(m[2]) ? `${Number(m[2]) + 1}${m[3]}` : m[2];
-    return { prefix: `${m[1]}${marker} ${m[4] ? "[ ] " : ""}` };
-  }
-
-  const PREFIX = { heading: "## ", bullet: "- ", task: "- [ ] " };
-  const MARKER = /^(\s*)(#{1,6}\s+|(?:[-*+]|\d+[.)])\s+(?:\[( |x|X)\]\s+)?)?/;
-
-  /** Đặt ký hiệu đầu dòng (mục / gạch đầu dòng / ô việc); bấm lại đúng loại đang có thì bỏ. */
-  function setLinePrefix(line, kind) {
-    const m = line.match(MARKER);
-    const indent = kind === "heading" ? "" : m[1];
-    const current = m[2] || "";
-    const rest = line.slice(m[0].length);
-    const same = kind === "heading" ? /^#/.test(current)
-      : kind === "task" ? m[3] !== undefined
-      : /^[-*+]/.test(current) && m[3] === undefined;
-    return same ? `${m[1]}${rest}` : `${indent}${PREFIX[kind]}${rest}`;
-  }
-
-  /** Thụt (+1) hoặc lùi (-1) 2 khoảng trắng cho từng dòng. */
-  function shiftLines(text, dir) {
-    return text.split("\n").map((l) => (dir > 0 ? `  ${l}` : l.replace(/^( {1,2}|\t)/, ""))).join("\n");
-  }
-
-  const isListLine = (line) => LIST.test(line);
-
-  return { render, toggleTask, plain, continueList, setLinePrefix, shiftLines, isListLine };
+  return { render, toggleTask, plain, ALERTS };
 })();

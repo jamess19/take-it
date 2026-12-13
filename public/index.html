@@ -262,6 +262,8 @@
 
   <!-- Trang soạn ghi chú (kiểu báo cáo) gắn với 1 việc, đường dẫn #note/<id> -->
   <dialog id="note-dialog" class="note-dialog" aria-label="Ghi chú">
+    <!-- Phần trên dính khi cuộn (điện thoại): thanh chính + thanh định dạng -->
+    <div class="note-top">
     <!-- Một thanh duy nhất: quay lại · việc / các ghi chú · trạng thái lưu · mẫu báo cáo · xoá · Lưu -->
     <header class="note-bar">
       <button type="button" class="icon-btn note-back" id="note-close" aria-label="Đóng" title="Đóng (Esc)">
@@ -282,18 +284,34 @@
         <button type="button" class="btn btn-primary note-save" id="note-save" title="Lưu (⌘/Ctrl + S)">Lưu</button>
       </div>
     </header>
-    <!-- Thanh gõ nhanh (chỉ khi Sửa): giữ con trỏ trong ô soạn khi bấm -->
+    <!-- Thanh định dạng (chỉ khi Sửa): bấm không làm mất con trỏ / vùng chọn trong ô soạn -->
     <div class="note-tools" id="note-tools" role="toolbar" aria-label="Định dạng">
-      <button type="button" data-md="heading" title="Tiêu đề mục (##)">Mục</button>
-      <button type="button" data-md="bullet" title="Gạch đầu dòng (-)">• Danh sách</button>
-      <button type="button" data-md="task" title="Ô việc cần làm (- [ ])">☐ Việc</button>
-      <button type="button" data-md="bold" title="Chữ đậm (**…**) · ⌘/Ctrl + B"><b>B</b></button>
+      <button type="button" data-menu="heading" title="Tiêu đề mục" aria-haspopup="menu">Mục ▾</button>
+      <span class="tools-sep"></span>
+      <button type="button" data-md="bold" title="Đậm (⌘/Ctrl + B)" aria-label="Đậm"><b>B</b></button>
+      <button type="button" data-md="italic" title="Nghiêng (⌘/Ctrl + I)" aria-label="Nghiêng"><i>I</i></button>
+      <button type="button" data-md="strike" title="Gạch ngang" aria-label="Gạch ngang"><s>S</s></button>
+      <button type="button" data-md="code" title="Code trong dòng" aria-label="Code trong dòng">&lt;/&gt;</button>
+      <button type="button" data-md="link" title="Link (⌘/Ctrl + K)" aria-label="Link">🔗</button>
+      <span class="tools-sep"></span>
+      <button type="button" data-md="bullet" title="Gạch đầu dòng" aria-label="Gạch đầu dòng">•&nbsp;Ds</button>
+      <button type="button" data-md="number" title="Danh sách số" aria-label="Danh sách số">1.&nbsp;Ds</button>
+      <button type="button" data-md="task" title="Ô việc cần làm" aria-label="Ô việc">☐&nbsp;Việc</button>
+      <span class="tools-sep"></span>
+      <button type="button" data-md="quote" title="Trích dẫn" aria-label="Trích dẫn">❝</button>
+      <button type="button" data-menu="alert" title="Khối ghi chú" aria-haspopup="menu">Ghi chú ▾</button>
+      <button type="button" data-md="table" title="Chèn bảng (Tab để sang ô kế)" aria-label="Bảng">▦&nbsp;Bảng</button>
+      <button type="button" data-md="codeblock" title="Khối code" aria-label="Khối code">{&nbsp;}</button>
+      <button type="button" data-md="hr" title="Đường kẻ ngang" aria-label="Đường kẻ">―</button>
     </div>
+    </div>
+    <!-- Menu thả xuống của thanh định dạng (đặt ngoài thanh để không bị cắt khi thanh cuộn ngang) -->
+    <div class="note-menu" id="note-menu" role="menu" hidden></div>
     <!-- Vùng viết: tên + nội dung cuộn chung, cột giữa -->
     <div class="note-scroll" id="note-scroll">
       <div class="note-sheet">
         <input id="note-name" class="note-name" maxlength="200" placeholder="Không tên" aria-label="Tên ghi chú" autocomplete="off" />
-        <div class="note-preview md" id="note-preview" title="Bấm đúp để sửa" hidden></div>
+        <div class="note-preview md" id="note-preview" hidden></div>
         <textarea id="note-editor" maxlength="50000" spellcheck="false" rows="1" aria-label="Nội dung ghi chú"
           placeholder="Bắt đầu viết…"></textarea>
         <button type="button" class="note-tpl-hint" id="note-tpl-hint">📋 Dùng mẫu báo cáo</button>
@@ -384,7 +402,9 @@
   <script src="js/profile.js"></script>
   <script src="js/custom-select.js"></script>
   <script src="js/page-dialog.js"></script>
+  <script src="js/vendor/marked.umd.js"></script>
   <script src="js/markdown.js"></script>
+  <script src="js/md-edit.js"></script>
   <script src="js/notes.js"></script>
   <script src="js/week-view.js"></script>
   <script src="js/app.js"></script>

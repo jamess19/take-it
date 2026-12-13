@@ -1,6 +1,6 @@
 // Service worker: cache file để app chạy offline, nhận thông báo đẩy và xử lý nút bấm trên thông báo.
 importScripts("js/alert-actions.js");
-const CACHE = "todo-cache-v51";
+const CACHE = "todo-cache-v52";
 const ASSETS = [
   "./",
   "index.html",
@@ -15,7 +15,9 @@ const ASSETS = [
   "js/profile.js",
   "js/custom-select.js",
   "js/page-dialog.js",
+  "js/vendor/marked.umd.js",
   "js/markdown.js",
+  "js/md-edit.js",
   "js/notes.js",
   "js/week-view.js",
   "js/app.js",

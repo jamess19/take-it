@@ -94,4 +94,37 @@ test("gõ và dán giữa ghi chú dài: vị trí cuộn giữ nguyên, chữ c
   const jumps = await evaluate(`window.__jumps`);
   assert.deepEqual(jumps.filter((y) => y !== top), [], `vị trí cuộn bị nhảy: ${jumps.join(", ")}`);
   assert.ok(await evaluate(`document.querySelector("#note-editor").value.includes("dòng số 100 nội dungabc\\n- dán 1")`));
+  await evaluate(`document.querySelector("#note-save").click()`); // lưu để lần tải lại sau không bị hỏi "rời trang?"
+});
+
+test("Xem → Sửa → Xem: giữ đúng đoạn đang đọc, con trỏ đặt ở đầu đoạn đó", async () => {
+  const body = Array.from({ length: 80 }, (_, i) => `Đoạn ${i + 1}: nội dung đủ dài để chiếm chỗ trên màn hình.`).join("\n\n");
+  await evaluate(`localStorage.setItem("todo.notes.v1", JSON.stringify([{ id: "n2", taskId: "t1", title: "Đọc", body: ${JSON.stringify(body)},
+    createdAt: Date.now(), updatedAt: Date.now(), deleted: false }])); location.hash = "#note/n2"; location.reload()`);
+  await sleep(1500);
+  const topBlock = `(() => {
+    const top = document.querySelector("#note-scroll").getBoundingClientRect().top;
+    const b = [...document.querySelectorAll("#note-preview > [data-line]")].find((x) => x.getBoundingClientRect().bottom > top + 1);
+    return b.textContent.split(":")[0];
+  })()`;
+  await evaluate(`(() => {
+    const p = [...document.querySelectorAll("#note-preview p")].find((x) => x.textContent.startsWith("Đoạn 40:"));
+    const box = document.querySelector("#note-scroll");
+    box.scrollTop += p.getBoundingClientRect().top - box.getBoundingClientRect().top;
+  })()`);
+  assert.equal(await evaluate(topBlock), "Đoạn 40");
+
+  await evaluate(`document.querySelector("#note-mode").click()`); // sang Sửa
+  const caret = await evaluate(`(() => { const ed = document.querySelector("#note-editor"); return ed.value.slice(ed.selectionStart, ed.selectionStart + 8); })()`);
+  assert.equal(caret, "Đoạn 40:");
+  const caretOnScreen = await evaluate(`(() => {
+    const box = document.querySelector("#note-scroll").getBoundingClientRect();
+    const ed = document.querySelector("#note-editor").getBoundingClientRect();
+    return ed.top < box.bottom && ed.bottom > box.top;
+  })()`);
+  assert.ok(caretOnScreen);
+
+  await evaluate(`document.querySelector("#note-mode").click()`); // về Xem
+  const back = Number((await evaluate(topBlock)).replace("Đoạn ", ""));
+  assert.ok(back >= 39 && back <= 40, `về Xem lệch chỗ: đang ở đoạn ${back}`);
 });
