@@ -288,10 +288,17 @@ const Notes = (() => {
   }
 
   // Ô nội dung cao theo chữ → tên và nội dung cuộn chung trong vùng viết
+  // Đặt "auto" để đo làm vùng cuộn co lại trong chốc lát → trình duyệt kéo vị trí cuộn về đầu.
+  // Nhớ vị trí cuộn (khung soạn trên máy tính, cả trang trên điện thoại) rồi trả lại để không nhảy khi gõ/dán.
   function autosize() {
     const ed = editor();
+    const box = $("#note-scroll");
+    const boxTop = box.scrollTop;
+    const pageTop = window.scrollY;
     ed.style.height = "auto";
     ed.style.height = `${ed.scrollHeight}px`;
+    if (box.scrollTop !== boxTop) box.scrollTop = boxTop;
+    if (window.scrollY !== pageTop) window.scrollTo(window.scrollX, pageTop);
   }
 
   // Chèn chữ tại con trỏ (giữ được Undo của trình duyệt)
