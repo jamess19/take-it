@@ -844,3 +844,49 @@ dialog.as-page[open] {
   .wk-nav { width: 100%; justify-content: center; }
   .wk-total { width: 100%; }
 }
+
+/* ===== Ghi chú: thanh gõ nhanh + bản xem Markdown ===== */
+.note-tools {
+  flex: none; display: flex; gap: 4px; padding: 6px 14px; overflow-x: auto; scrollbar-width: none;
+  border-bottom: 1px solid var(--border); background: var(--surface);
+}
+.note-tools::-webkit-scrollbar { display: none; }
+.note-tools button {
+  flex: none; border: 1px solid var(--border); background: var(--surface); color: var(--text-2);
+  border-radius: 8px; padding: 4px 11px; font-size: 13px; cursor: pointer; white-space: nowrap;
+}
+.note-tools button:hover { border-color: var(--accent); color: var(--accent); }
+#note-mode { color: var(--accent); font-weight: 600; }
+
+.note-preview { font-size: 16.5px; line-height: 1.75; overflow-wrap: anywhere; cursor: default; }
+.note-preview:empty::before { content: "Chưa có nội dung — bấm ✎ Sửa để viết."; color: var(--text-2); opacity: .6; }
+.md > :first-child { margin-top: 0; }
+.md p { margin: 0 0 .8em; }
+.md h2, .md h3, .md h4 { margin: 1.3em 0 .45em; line-height: 1.3; letter-spacing: -.01em; }
+.md h2 { font-size: 1.45em; }
+.md h3 { font-size: 1.2em; padding-bottom: .25em; border-bottom: 1px solid var(--border); }
+.md h4 { font-size: 1.05em; }
+.md ul, .md ol { margin: 0 0 .8em; padding-left: 1.4em; }
+.md li { margin: .15em 0; }
+.md li > ul, .md li > ol { margin: .1em 0 0; }
+.md li::marker { color: var(--text-2); }
+.md li.md-task { list-style: none; margin-left: -1.4em; }
+.md-task label { display: flex; align-items: flex-start; gap: .55em; cursor: pointer; }
+.md-task input { flex: none; width: 1.05em; height: 1.05em; margin: .35em 0 0; accent-color: var(--success); cursor: pointer; }
+.md-task input:disabled { cursor: default; }
+.md-task.is-checked > label > span { color: var(--text-2); text-decoration: line-through; }
+.md blockquote { margin: 0 0 .8em; padding: .1em 0 .1em 1em; border-left: 3px solid var(--accent); color: var(--text-2); }
+.md blockquote > :last-child { margin-bottom: 0; }
+.md code { font: .88em ui-monospace, SFMono-Regular, Menlo, monospace; padding: .1em .35em; border-radius: 5px; background: var(--surface-2); }
+.md pre { margin: 0 0 .8em; padding: .8em 1em; border-radius: 10px; background: var(--surface-2); overflow-x: auto; }
+.md pre code { padding: 0; background: none; }
+.md hr { border: 0; border-top: 1px solid var(--border); margin: 1.4em 0; }
+.md a { color: var(--accent); }
+.md strong { font-weight: 650; }
+
+@media (max-width: 760px) {
+  .note-tools { padding: 6px 10px; }
+  .note-tools button { padding: 7px 13px; font-size: 14px; }
+  .note-preview { font-size: 16px; }
+}
+@media (min-width: 761px) { .note-tools { justify-content: center; } } /* thẳng cột với vùng viết ở giữa */

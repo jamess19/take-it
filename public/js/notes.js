@@ -14,6 +14,7 @@ const Notes = (() => {
   let current = null;       // ghi chú đang mở: { id, taskId, title, body, createdAt, isNew }
   let openedInApp = false;  // mở bằng nút trong app (có mục lịch sử để Back) hay mở thẳng từ đường dẫn
   let query = "";
+  let mode = "edit";        // "view": xem bản định dạng · "edit": sửa chữ Markdown
 
   // ---------- Dữ liệu ----------
   const live = () => notes.filter((n) => !n.deleted);
@@ -40,6 +41,24 @@ const Notes = (() => {
   const dlg = () => $("#note-dialog");
   const titleInput = () => $("#note-name");
   const editor = () => $("#note-editor");
+  const preview = () => $("#note-preview");
+
+  // Ghi chú có nội dung mở ở chế độ Xem; trống thì vào thẳng Sửa
+  function setMode(next, { focus = false } = {}) {
+    mode = next;
+    const view = mode === "view";
+    preview().hidden = !view;
+    editor().hidden = view;
+    $("#note-tools").hidden = view;
+    $("#note-mode").textContent = view ? "✎ Sửa" : "👁 Xem";
+    refreshState();
+    if (!view && focus) {
+      const ed = editor();
+      ed.focus({ preventScroll: true });
+      ed.setSelectionRange(ed.value.length, ed.value.length);
+    }
+  }
+  const toggleMode = () => setMode(mode === "view" ? "edit" : "view", { focus: mode === "view" });
 
   // Có thay đổi chưa lưu? (ghi chú mới: có gõ gì là tính)
   function edited() {
@@ -59,8 +78,9 @@ const Notes = (() => {
     else if (current.isNew) setState("Ghi chú mới", "");
     else setState(`Đã lưu ${fmtWhen(find(current.id)?.updatedAt || Date.now())}`, "saved");
     $("#note-save").disabled = !edited();
-    $("#note-tpl-hint").hidden = editor().value.trim() !== "";
-    autosize();
+    $("#note-tpl-hint").hidden = mode === "view" || editor().value.trim() !== "";
+    if (mode === "view") preview().innerHTML = Markdown.render(editor().value);
+    else autosize();
   }
 
   /** Lưu ghi chú đang mở. Trả về true nếu vừa ghi thay đổi, false nếu không có gì để lưu. */
@@ -138,8 +158,18 @@ const Notes = (() => {
     }, 1600);
   }
 
-  function saveWithFeedback() {
-    if (saveCurrent()) flashSaved();
+  // Nút Lưu: lưu xong về chế độ Xem để đọc lại. ⌘/Ctrl+S thì vẫn ở lại Sửa để gõ tiếp.
+  function saveWithFeedback({ toView = false } = {}) {
+    if (!saveCurrent()) return;
+    flashSaved();
+    if (toView && editor().value.trim()) setMode("view");
+  }
+
+  // Bấm ô việc ở chế độ Xem: đảo [ ]/[x] trong nội dung rồi lưu luôn
+  function toggleTaskBox(index) {
+    editor().value = Markdown.toggleTask(editor().value, index);
+    saveCurrent();
+    refreshState();
   }
 
   // Đổi đường dẫn sang ghi chú khác (giữ 1 mục lịch sử cho cả phiên soạn)
@@ -216,6 +246,7 @@ const Notes = (() => {
       titleInput().value = note.title;
       editor().value = note.body;
       $("#note-scroll").scrollTop = 0;
+      setMode(note.body.trim() ? "view" : "edit");
     }
     renderHead();
     renderTabs();
@@ -228,9 +259,9 @@ const Notes = (() => {
       window.scrollTo(0, 0);
       return;
     }
-    // Máy tính: hiện từ đầu (tên ở trên), con trỏ chờ ở cuối nội dung
+    // Máy tính: hiện từ đầu (tên ở trên), đang Sửa thì con trỏ chờ ở cuối nội dung
     if (note.isNew || !note.title) titleInput().focus({ preventScroll: true });
-    else { const ed = editor(); ed.focus({ preventScroll: true }); ed.setSelectionRange(ed.value.length, ed.value.length); }
+    else if (mode === "edit") { const ed = editor(); ed.focus({ preventScroll: true }); ed.setSelectionRange(ed.value.length, ed.value.length); }
     $("#note-scroll").scrollTop = 0;
   }
 
@@ -273,8 +304,77 @@ const Notes = (() => {
     refreshState();
   }
 
+  // ---------- Gõ nhanh Markdown ----------
+  // Khoảng các dòng chứa vùng chọn: [đầu dòng đầu, cuối dòng cuối]
+  function lineRange(ed) {
+    const v = ed.value;
+    const start = ed.selectionStart ? v.lastIndexOf("\n", ed.selectionStart - 1) + 1 : 0;
+    const end = v.indexOf("\n", ed.selectionEnd);
+    return [start, end < 0 ? v.length : end];
+  }
+
+  // Thay đoạn [start, end) bằng text qua insertText để giữ Undo
+  function replaceRange(start, end, text) {
+    editor().setSelectionRange(start, end);
+    insertAtCursor(text);
+  }
+
+  // Áp dụng phép đổi cho các dòng đang chọn; 1 dòng thì con trỏ đi theo độ dài thay đổi
+  function editLines(transform) {
+    const ed = editor();
+    const caret = ed.selectionStart;
+    const [start, end] = lineRange(ed);
+    const old = ed.value.slice(start, end);
+    const next = transform(old);
+    if (next === old) return;
+    replaceRange(start, end, next);
+    if (old.includes("\n")) ed.setSelectionRange(start, start + next.length);
+    else { const pos = Math.max(start, caret + next.length - old.length); ed.setSelectionRange(pos, pos); }
+  }
+
+  function applyFormat(kind) {
+    const ed = editor();
+    if (kind === "bold") {
+      const { selectionStart: a, selectionEnd: b } = ed;
+      const sel = ed.value.slice(a, b);
+      insertAtCursor(`**${sel}**`);
+      ed.setSelectionRange(a + 2, a + 2 + sel.length);
+      return;
+    }
+    editLines((block) => block.split("\n").map((l) => Markdown.setLinePrefix(l, kind)).join("\n"));
+  }
+
+  function onEditorKey(e) {
+    const ed = editor();
+    if (e.isComposing || e.keyCode === 229) return; // đang gõ dấu tiếng Việt (bộ gõ) → để trình duyệt xử lý
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "b") { e.preventDefault(); applyFormat("bold"); return; }
+    if (e.key === "Enter" && !e.shiftKey && !e.metaKey && !e.ctrlKey && ed.selectionStart === ed.selectionEnd) {
+      const v = ed.value;
+      const pos = ed.selectionStart;
+      const [lineStart, lineEnd] = lineRange(ed);
+      const next = Markdown.continueList(v.slice(lineStart, pos));
+      if (!next) return;
+      if (next.exit) {
+        if (v.slice(pos, lineEnd).trim()) return;
+        e.preventDefault();
+        replaceRange(lineStart, pos, ""); // mục trống + Enter → bỏ ký hiệu, thoát danh sách
+      } else {
+        e.preventDefault();
+        insertAtCursor(`\n${next.prefix}`);
+      }
+      return;
+    }
+    if (e.key === "Tab" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      const [start, end] = lineRange(ed);
+      if (!ed.value.slice(start, end).split("\n").some(Markdown.isListLine)) return; // ngoài danh sách: Tab như thường
+      e.preventDefault();
+      editLines((block) => Markdown.shiftLines(block, e.shiftKey ? -1 : 1));
+    }
+  }
+
   // Chèn khung báo cáo (có sẵn thời gian), rồi đặt con trỏ vào dòng "Mục tiêu" để gõ luôn
   function insertTemplate() {
+    if (mode === "view") setMode("edit");
     const ed = editor();
     const lead = ed.value && !ed.value.endsWith("\n") ? "\n\n" : ed.value ? "\n" : "";
     const start = ed.selectionStart;
@@ -317,7 +417,7 @@ const Notes = (() => {
     $("#notes-list").innerHTML = list.map((n) => {
       const t = deps.findTask(n.taskId);
       const alive = t && !t.deleted;
-      const excerpt = n.body.replace(/^#+\s*/gm, "").replace(/\s+/g, " ").trim().slice(0, 220);
+      const excerpt = Markdown.plain(n.body).slice(0, 220);
       return `
         <li class="note-card" data-note="${n.id}" tabindex="0" role="button" aria-label="Mở ghi chú ${deps.escapeHtml(n.title)}">
           <div class="note-card-head">
@@ -350,7 +450,20 @@ const Notes = (() => {
   function init(d) {
     deps = d;
     $("#note-close").onclick = close;
-    $("#note-save").onclick = saveWithFeedback;
+    $("#note-save").onclick = () => saveWithFeedback({ toView: true });
+    $("#note-mode").onclick = toggleMode;
+    preview().addEventListener("change", (e) => {
+      const box = e.target.closest("input[data-task]");
+      if (box) toggleTaskBox(Number(box.dataset.task));
+    });
+    preview().addEventListener("dblclick", (e) => { if (!e.target.closest("a, label")) setMode("edit", { focus: true }); });
+    // Giữ con trỏ trong ô soạn khi bấm nút định dạng (không mất vùng chọn, điện thoại không tắt bàn phím)
+    $("#note-tools").addEventListener("pointerdown", (e) => { if (e.target.closest("[data-md]")) e.preventDefault(); });
+    $("#note-tools").onclick = (e) => {
+      const btn = e.target.closest("[data-md]");
+      if (btn) applyFormat(btn.dataset.md);
+    };
+    editor().addEventListener("keydown", onEditorKey);
     $("#note-delete").onclick = deleteCurrent;
     $("#note-template").onclick = insertTemplate;
     $("#note-tpl-hint").onclick = insertTemplate;
@@ -361,7 +474,7 @@ const Notes = (() => {
     dlg().addEventListener("pointerdown", (e) => { downOutside = e.target === dlg(); });
     dlg().addEventListener("click", (e) => {
       if (e.target === dlg() && downOutside && !isPage()) return close();
-      if (e.target === $("#note-scroll") || e.target.classList.contains("note-sheet")) editor().focus();
+      if (mode === "edit" && (e.target === $("#note-scroll") || e.target.classList.contains("note-sheet"))) editor().focus();
     });
     titleInput().addEventListener("input", () => { refreshState(); });
     titleInput().addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); editor().focus(); } });
@@ -377,6 +490,7 @@ const Notes = (() => {
     window.addEventListener("resize", () => { if (dlg().open) autosize(); });
     dlg().addEventListener("keydown", (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") { e.preventDefault(); saveWithFeedback(); }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "e") { e.preventDefault(); toggleMode(); }
     });
     // Đóng tab / tải lại trang khi còn thay đổi chưa lưu → trình duyệt hỏi
     window.addEventListener("beforeunload", (e) => { if (edited()) { e.preventDefault(); e.returnValue = ""; } });
